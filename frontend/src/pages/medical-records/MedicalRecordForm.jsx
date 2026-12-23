@@ -232,6 +232,20 @@ function diagnosisIcdCode(value) {
   return String(value || '').match(/^[A-Z]\d{2}(?:\.\d)?/)?.[0] || '';
 }
 
+function filterDiagnosisGroups(groups, search) {
+  const query = String(search || '').trim().toLowerCase();
+  if (!query) return groups;
+
+  return groups
+    .map((group) => ({
+      ...group,
+      options: group.title.toLowerCase().includes(query)
+        ? group.options
+        : group.options.filter((option) => option.toLowerCase().includes(query)),
+    }))
+    .filter((group) => group.options.length > 0);
+}
+
 const defaultBodyExam = Object.fromEntries(
   bodyExamFields.map((field) => [field, 'Tidak Ada Kelainan (TAK)'])
 );
@@ -383,6 +397,7 @@ export default function MedicalRecordForm() {
   const [patient, setPatient] = useState(null);
   const [catalog, setCatalog] = useState([]);
   const [treatmentCatalog, setTreatmentCatalog] = useState([]);
+  const [diagnosisSearch, setDiagnosisSearch] = useState('');
   const [treatmentSearch, setTreatmentSearch] = useState('');
   const [prescriptions, setPrescriptions] = useState([]);
   const [medicineRows, setMedicineRows] = useState([
@@ -687,6 +702,10 @@ export default function MedicalRecordForm() {
         .some((value) => String(value).toLowerCase().includes(q))
     );
   }, [treatmentCatalog, treatmentSearch]);
+  const filteredDiagnosisGroups = useMemo(
+    () => filterDiagnosisGroups(diagnosisGroups, diagnosisSearch),
+    [diagnosisSearch]
+  );
   const treatmentPrice = Number(treatmentDraft.price) || 0;
 
   const applyTreatmentDiagnosis = (diagnosis) => {
@@ -695,6 +714,7 @@ export default function MedicalRecordForm() {
       diagnosis,
       icd: diagnosisIcdCode(diagnosis),
     }));
+    setDiagnosisSearch('');
   };
 
   const applyTreatmentDefaults = (id) => {
@@ -1124,12 +1144,18 @@ export default function MedicalRecordForm() {
                   <div className="grid gap-4 sm:grid-cols-3">
                     <div className="space-y-2">
                       <Label className="font-bold">Diagnosa</Label>
+                      <Input
+                        value={diagnosisSearch}
+                        onChange={(e) => setDiagnosisSearch(e.target.value)}
+                        placeholder="Cari diagnosa / kode ICD-X"
+                        className="h-10 rounded border-slate-300 bg-white dark:bg-slate-950"
+                      />
                       <select
                         value={treatmentDraft.diagnosis}
                         onChange={(e) => applyTreatmentDiagnosis(e.target.value)}
                         className="flex h-10 w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm dark:bg-slate-950"
                       >
-                        {diagnosisGroups.map((group) => (
+                        {filteredDiagnosisGroups.map((group) => (
                           <optgroup key={group.title} label={group.title}>
                             {group.options.map((option) => (
                               <option key={option} value={option}>
@@ -1139,6 +1165,9 @@ export default function MedicalRecordForm() {
                           </optgroup>
                         ))}
                       </select>
+                      {filteredDiagnosisGroups.length === 0 && (
+                        <p className="text-xs text-muted-foreground">Diagnosa tidak ditemukan.</p>
+                      )}
                       <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-teal-500 text-[10px] font-bold text-white">
                         i
                       </span>
@@ -1967,29 +1996,54 @@ function ModalTextarea({ label, value, onChange, placeholder }) {
 }
 
 function ModalSelect({ label, value, onChange, options = [], groups = [] }) {
+  const [search, setSearch] = useState('');
+  const filteredGroups = useMemo(
+    () => filterDiagnosisGroups(groups, search),
+    [groups, search]
+  );
+  const hasGroupedOptions = groups.length > 0;
+
+  const handleChange = (nextValue) => {
+    onChange(nextValue);
+    if (hasGroupedOptions) setSearch('');
+  };
+
   return (
-    <div className="grid gap-2 sm:grid-cols-[150px_1fr] sm:items-center">
+    <div className="grid gap-2 sm:grid-cols-[150px_1fr] sm:items-start">
       <Label className="font-bold">{label}</Label>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="flex h-10 w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm dark:bg-slate-950"
-      >
-        {options.map((option) => (
-          <option key={option || 'empty'} value={option}>
-            {option || 'Pilih'}
-          </option>
-        ))}
-        {groups.map((group) => (
-          <optgroup key={group.title} label={group.title}>
-            {group.options.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
+      <div className="space-y-2">
+        {hasGroupedOptions && (
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari diagnosa / kode ICD-X"
+            className="h-10 rounded border-slate-300 bg-white dark:bg-slate-950"
+          />
+        )}
+        <select
+          value={value}
+          onChange={(e) => handleChange(e.target.value)}
+          className="flex h-10 w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm dark:bg-slate-950"
+        >
+          {options.map((option) => (
+            <option key={option || 'empty'} value={option}>
+              {option || 'Pilih'}
+            </option>
+          ))}
+          {filteredGroups.map((group) => (
+            <optgroup key={group.title} label={group.title}>
+              {group.options.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+        {hasGroupedOptions && filteredGroups.length === 0 && (
+          <p className="text-xs text-muted-foreground">Diagnosa tidak ditemukan.</p>
+        )}
+      </div>
     </div>
   );
 }
